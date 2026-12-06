@@ -1,2 +1,154 @@
 # MyBookClub
-Book club reading tracker with optional Hardcover integration
+
+A self-hosted book club application for progressing through themed reading lists, choosing books by vote, and keeping members' personal reading history in sync with Hardcover.
+
+**Status: planning and implementation specification.** Features below describe the intended application, not a working release. Repository contents could not be verified during preparation on December 6, 2026; these documents do not assert that code, images, or deployment commands already exist.
+
+Repository: [JValentine9/MyBookClub](https://github.com/JValentine9/MyBookClub) · Implementation plan: [ROADMAP.md](ROADMAP.md)
+
+## Why MyBookClub?
+
+A club might maintain a Cosmere list, an author list, and a science-fiction list. After finishing a book, members can nominate the next book in the same list, move to another list, or randomly choose a list and nominate its next eligible book. Voting determines the selection.
+
+Randomization chooses a **list first**, preserving reading order within a series. A long list should not dominate merely because it contains more books.
+
+## Confirmed requirements
+
+- Build a purpose-built application, self-hosted on Unraid and securely accessible to other members.
+- Support multiple clubs in the design, initially operating one.
+- Let members create themed lists and add books to different lists.
+- Track both planned reading and completed club reading without deleting completed books from lists.
+- Continue the current list, choose another list, or randomize the next list.
+- Use voting to determine club selections.
+- Apply a club's completion of a book across every list in that club, independently of other clubs.
+- Show which members have personally read a book. Personal completion does not remove or disqualify that book from club lists.
+- Synchronize personal reading status in both directions with Hardcover, including marking a book read in MyBookClub.
+- Prefer Hardcover as primary sign-in **if supported for this application**.
+- Allow selecting existing Hardcover lists as club lists.
+- Make reading format configurable. The earlier plan interpreted this as one or multiple concurrent reads; support that configuration and confirm whether print/ebook/audio preferences are also intended.
+- Add Audiobookshelf integration after the initial release.
+
+## Planned member experience
+
+The responsive interface will provide a club dashboard, current reads, themed lists, book discovery, nominations, voting, reading history, member management, club settings, and personal integration settings.
+
+Lists support a name, description, theme, manual ordering, and active/paused/archived state. Sequential lists expose their next eligible book; unordered lists allow eligible nominations. Members can add nomination notes. Completed and personally read books remain visible with distinct indicators.
+
+Proposed population methods include Hardcover search, book URLs, selected author/series books, existing Hardcover lists, copying entries between club lists, and local manual entries when provider metadata is missing. Local entries can later be mapped to a canonical Hardcover book.
+
+### Selection and voting
+
+Eligibility excludes club-completed, skipped, already scheduled, or active books and respects sequential order and prerequisites. A paused or exhausted list is excluded from random selection. Personal read status never excludes a book by default.
+
+Randomization nominates a candidate; it does not bypass voting. Equal probability per eligible list is the proposed default. Optional weights and cooldowns can follow the core selection engine.
+
+Proposed voting defaults are approval voting, a 72-hour deadline, 50% quorum rounded up, hidden ballots until closure, vote changes before closure, and a runoff for ties. Failed quorum produces no selection. These defaults are proposals, not previously confirmed requirements. Snapshot rules, candidates, and the eligible electorate when a poll opens; finalize results transactionally. Administrative changes must be visible in the audit history.
+
+Distinguish selected, scheduled, active, completed, skipped, and abandoned club reads. Configure the maximum number of active reads, with optional start, completion target, and discussion dates.
+
+## Existing Hardcover lists
+
+Members should be able to connect their Hardcover account, browse lists available to that account, preview a list, and choose how to use it in a club. Public-list URL selection can be supported where the API permits it. Private sources require explicit authorization and confirmation that their selected contents will be shared with club members.
+
+Two proposed modes make the new requirement concrete:
+
+| Mode | Behavior |
+| --- | --- |
+| Import a copy | Copy available books and order into an editable club list. Later Hardcover changes do not affect it. |
+| Link an existing list | Retain its provider ID and authorized connection; refresh source books and order into a club list while keeping club history, votes, and local annotations independent. |
+
+For a linked list, the proposed initial policy is **one-way source refresh**, separate from bidirectional personal reading-status sync. Preserve source order, allow local additions in a separately ordered section, and retain local exclusions and annotations during refresh. To freely reorder the entire list, detach it into a local copy. Editing a club list does not write to the source Hardcover list in the first release.
+
+Remote additions appear after a successful refresh. Remote removals leave an archived membership record and cannot delete books, club reads, votes, personal statuses, or local additions. Only apply removals after a complete, successful paginated fetch. Deduplicate by canonical book ID. Repeated imports and refreshes must be idempotent.
+
+If a source is deleted, becomes private, or loses authorization, stop refreshing and show a disconnected state. Retain the last authorized club snapshot according to the agreed sharing policy; an administrator can archive it or detach it into a local copy. Never substitute another member's credentials automatically. The list-selection workflow and access permissions must be demonstrated against the live API before this feature is considered implemented.
+
+## Hardcover integration
+
+The [official Hardcover SDK](https://github.com/hardcoverapp/hardcover-sdk) currently documents OAuth/PKCE, token refresh, personal tokens, library/read operations, list operations, and incremental library sync. Its TypeScript implementation is an early 0.x release. This documentation is evidence of advertised capabilities, not proof that this application has approved OAuth registration or all necessary permissions.
+
+The first technical milestone will verify application registration, identity, redirect handling, required scopes, list access/order/pagination, and personal reading writes. Use an internal user ID independent of Hardcover. If primary Hardcover login is unavailable, use a supported application authentication method and let members connect Hardcover separately. A personal API token is an integration credential, not a substitute for a secure application login.
+
+### Synchronization boundaries
+
+| Data | Planned behavior |
+| --- | --- |
+| Catalogue metadata | Hardcover to MyBookClub |
+| Personal read status | Bidirectional; required for initial release |
+| Reading / want-to-read / DNF and completion dates | Planned initial scope, subject to verified provider mappings |
+| Existing list membership and order | Optional import or linked inbound refresh |
+| Club completion, selections, votes, and notes | Local only |
+| Progress, ratings, reviews, and list write-back | Later, separately scoped |
+| Private personal notes | Not synchronized |
+
+An explicit personal action queues an outbound update. Initial import, periodic inbound refresh, and manual refresh bring remote changes back. Proposed inbound interval: hourly, adjusted to verified API limits. Show pending, synced, failed, and conflict states with last successful sync time.
+
+Use durable jobs, bounded retries with backoff, per-account throttling, and idempotent writes. Track the last synchronized state and detect divergent edits rather than blindly trusting timestamps. Preserve unrelated ratings/reviews and existing completion dates. A repeat delivery must not create a reread; logging a reread is a separate action. Remote deletions and edition mappings require explicit handling.
+
+**Club completion never marks every member read in Hardcover.** Nominating a book or joining a club never changes a member's personal library. Members authorize only their own connection, and can revoke it independently of club membership. Club views expose relevant personal statuses only with member consent, not a member's whole library.
+
+## Proposed architecture
+
+Use a TypeScript modular monolith with a web service, background worker, and PostgreSQL database. This is a proposed baseline; pin supported versions and record compatibility during implementation.
+
+| Layer | Proposal |
+| --- | --- |
+| Web | Next.js / React, Tailwind CSS, shadcn/ui |
+| Ordering | dnd-kit with accessible keyboard controls |
+| Persistence | PostgreSQL and Drizzle migrations |
+| Authentication | Auth.js if compatible with the verified provider; fallback OIDC or secure local authentication |
+| Integration | Hardcover adapter around the official SDK/API |
+| Background jobs | pg-boss, sharing PostgreSQL |
+| Validation | Zod |
+| Tests | Vitest, database integration tests, Playwright |
+| Packaging | Docker Compose for Unraid |
+
+Suggested layout, to be created during implementation:
+
+```text
+apps/web/                 Web UI and server endpoints
+apps/worker/              Synchronization and scheduled jobs
+packages/domain/         Lists, eligibility, voting, and club reading rules
+packages/database/       Schema and migrations
+packages/hardcover/      Provider adapter and synchronization
+packages/authorization/  Membership and permission checks
+tests/                   Integration and browser scenarios
+deploy/unraid/           Deployment configuration and runbook
+docs/                    Decisions, operations, and integration findings
+```
+
+### Data and permission boundaries
+
+Canonical books are shared metadata. Lists and their entries, memberships, invitations, polls, votes, and club reading events belong to a club. Personal statuses belong to a user. Provider connections, source-list links, sync cursors, durable outbound operations, and audit records have explicit ownership.
+
+Store club completion once per club/book and derive its display across lists. Keep historical read events for rereads. Removing a list entry never deletes reading history. Every club operation must enforce membership on the server, including worker jobs and direct identifier access.
+
+Members create lists, contribute books, nominate, vote, and update their own status. Club administrators manage invitations, membership, settings, and the club reading lifecycle. Instance administrators operate the service; their role does not grant application permission to alter members' personal Hardcover records.
+
+## Security and deployment target
+
+Use invitation-only membership, expiring single-use invitations, secure sessions, CSRF defenses, request validation, rate limiting, encrypted provider credentials, and audit events. Keep secrets out of browsers, logs, source control, and container images.
+
+Target three services on Unraid: web, worker, and PostgreSQL. Expose the web service through HTTPS and the site's chosen reverse proxy/tunnel. Keep the database and worker private. The earlier conversation proposed Cloudflare Tunnel, Nginx Proxy Manager, and optional Authelia; verify the actual installation before configuring them. An external login gate does not replace application membership checks.
+
+Use persistent local storage appropriate for PostgreSQL, separate development and production databases/secrets, health checks, migrations, and tested backups. Back up encryption keys securely along with the data they protect. Document rollback and restore before inviting the club.
+
+## Getting started
+
+There is no verified runnable installation procedure in this planning deliverable. Do not assume that a package script, Compose manifest, published image, or deployment exists yet.
+
+Start with [Milestone 0 and the Unraid development setup plan](ROADMAP.md). The development editor container and the deployed club application will be separate environments. Codex can assist development; the application itself does not require an OpenAI API dependency.
+
+## Contributing and license
+
+Work in focused branches with reviewable changes and tests for important domain and security behavior. Do not commit credentials or real private reading data. Record integration decisions and limitations as they are verified.
+
+License selection remains a maintainer decision. Verify any existing repository license before adopting or replacing one; these documents grant no license themselves.
+
+## References
+
+- [Hardcover API documentation](https://docs.hardcover.app/api/getting-started/)
+- [Official Hardcover SDK](https://github.com/hardcoverapp/hardcover-sdk)
+- [Codex CLI documentation](https://learn.chatgpt.com/docs/codex/cli)
+
+Requirements originate in the Book Club Reading Lists discussion and its follow-up configuration. Earlier suggestions are labeled as proposals, and the new existing-list requirement supersedes the earlier local-only list plan.
