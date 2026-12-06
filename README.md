@@ -2,7 +2,9 @@
 
 A self-hosted book club application for progressing through themed reading lists, choosing books by vote, and keeping members' personal reading history in sync with Hardcover.
 
-**Status: planning and implementation specification.** Features below describe the intended application, not a working release. Repository contents could not be verified during preparation on December 6, 2026; these documents do not assert that code, images, or deployment commands already exist.
+**Status: development foundation.** The Next.js workspace serves a development landing page. Authentication, Hardcover integration, database services, and club features are planned.
+
+**AI-assisted beta disclaimer.** MyBookClub is under active development with AI assistance. Expect bugs and changes during the beta.
 
 Repository: [JValentine9/MyBookClub](https://github.com/JValentine9/MyBookClub) · Implementation plan: [ROADMAP.md](ROADMAP.md)
 
@@ -103,7 +105,7 @@ Use a TypeScript modular monolith with a web service, background worker, and Pos
 | Tests | Vitest, database integration tests, Playwright |
 | Packaging | Docker Compose for Unraid |
 
-Suggested layout, to be created during implementation:
+The workspace starts with `apps/web/`. The remaining entries show the planned layout.
 
 ```text
 apps/web/                 Web UI and server endpoints
@@ -135,15 +137,42 @@ Use persistent local storage appropriate for PostgreSQL, separate development an
 
 ## Getting started
 
-There is no verified runnable installation procedure in this planning deliverable. Do not assume that a package script, Compose manifest, published image, or deployment exists yet.
+Use Node.js **26.14.0** and pnpm **12.26.0**, pinned in `.nvmrc` and `package.json`. From the repository root, run:
 
-Start with [Milestone 0 and the Unraid development setup plan](ROADMAP.md). The development editor container and the deployed club application will be separate environments. Codex can assist development; the application itself does not require an OpenAI API dependency.
+```sh
+node --version
+pnpm --version
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open `http://127.0.0.1:3000` on the machine running Next.js. The landing page starts without environment variables or credentials. From a separate terminal at the repository root, run:
+
+```sh
+pnpm lint
+pnpm type-check
+pnpm build
+```
+
+### Preview through code-server
+
+Run the server from the code-server terminal so its built-in proxy can reach the app on the container's loopback interface. If code-server is served at the root of its origin, use:
+
+```sh
+CODE_SERVER_PREVIEW_BASE_PATH=/absproxy/3000 CODE_SERVER_PREVIEW_HOSTNAME=code-server.example.test pnpm dev
+```
+
+Replace `code-server.example.test` with your browser's code-server hostname without the scheme or port, then open `/absproxy/3000` on that same signed-in origin. The `absproxy` route preserves the prefix that Next.js uses for page and asset URLs. If you prefer to persist the settings, copy [the example](apps/web/.env.example) to `apps/web/.env.local` and uncomment and edit both values before running `pnpm dev`. See [code-server's proxy guide](https://coder.com/docs/code-server/guide#accessing-web-services).
+
+The maintainer confirmed the landing page loads in a signed-in code-server browser session.
+
+See [Milestone 0](ROADMAP.md) for the remaining development and integration work. The editor container and a future deployed application are separate environments.
 
 ## Contributing and license
 
 Work in focused branches with reviewable changes and tests for important domain and security behavior. Do not commit credentials or real private reading data. Record integration decisions and limitations as they are verified.
 
-License selection remains a maintainer decision. Verify any existing repository license before adopting or replacing one; these documents grant no license themselves.
+MyBookClub is distributed under the [MIT License](LICENSE).
 
 ## References
 

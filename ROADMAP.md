@@ -30,6 +30,8 @@ Resolve through discovery or maintainer decisions:
 
 **Exit:** a reproducible development workspace and a documented capability matrix with tested results. Any unsupported operation has a visible fallback or is an explicit release blocker. SDK documentation alone is not an acceptance test.
 
+The web workspace runs locally, and the maintainer confirmed the landing page loads through code-server in a signed-in browser session. Next, verify Hardcover authentication and access to existing lists with a test account, then record the results in the capability matrix.
+
 ## Milestone 1 — Foundation, accounts, and club isolation
 
 - [ ] Scaffold web, worker, shared domain packages, database migrations, and development Compose configuration.
