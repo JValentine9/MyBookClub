@@ -30,7 +30,7 @@ Resolve through discovery or maintainer decisions:
 
 **Exit:** a reproducible development workspace and a documented capability matrix with tested results. Any unsupported operation has a visible fallback or is an explicit release blocker. SDK documentation alone is not an acceptance test.
 
-The web workspace runs locally, and the maintainer confirmed the landing page loads through code-server in a signed-in browser session. Next, verify Hardcover authentication and access to existing lists with a test account, then record the results in the capability matrix.
+The maintainer confirmed the web workspace loads through code-server. The spike below records test-client sign-in, owned-list access, catalogue and personal library reads, one Want to Read write, and an initial sync sample. The remaining live checks for this spike are a known reread fixture and an explicitly authorized Mark as Read operation if the initial-release completion workflow is to be verified here. A production callback and production registration still need verification before relying on Hardcover for deployed sign-in.
 
 ## Milestone 1 — Foundation, accounts, and club isolation
 
@@ -140,3 +140,61 @@ Prepared December 6, 2026 from all four user turns in the referenced Book Club R
 The repository webpage, public API endpoint, and raw README could not be retrieved from the available web tool; a read-only Git remote check failed because github.com did not resolve in the execution environment. This does not establish whether the repository is private, empty, or unavailable to its owner. No repository files were inspected or changed, and no push was performed.
 
 The [official Hardcover SDK](https://github.com/hardcoverapp/hardcover-sdk) was accessible and advertises the relevant integration capabilities. Authenticated API operations, app registration, and this Unraid deployment remain untested. See also [Hardcover API documentation](https://docs.hardcover.app/api/getting-started/).
+
+### Hardcover authentication and list access spike
+
+| Capability | Evidence from production | Remaining test |
+| --- | --- | --- |
+| OAuth discovery | The discovery endpoint returned HTTP 200 and advertised authorization code, refresh token, and S256 PKCE. | Register a test web client and verify exact callback matching, state validation, code exchange, refresh rotation, and revocation. [Issue #1](https://github.com/JValentine9/MyBookClub/issues/1) |
+| OpenID Connect and identity | Repeated Windows browser sign-ins for the same test account verified signed ID tokens and returned the same subject. UserInfo returned HTTP 403 `insufficient_scope`. | Confirm UserInfo permissions if profile enrichment is needed. [Issue #1](https://github.com/JValentine9/MyBookClub/issues/1) |
+| Refresh and revocation | A live refresh returned a rotated refresh token and an access token that identified the same GraphQL reader. After revocation, the token endpoint rejected a second refresh of the rotated token with `invalid_grant`. | Separately confirm what happens to an already-issued access token if immediate access revocation is required. [Issue #1](https://github.com/JValentine9/MyBookClub/issues/1) |
+| Existing list access | An authenticated first-page query returned two public and two private lists. Ranked public and private fixtures returned distinct first and second entry pages in increasing position order. Rereading page one returned the same entry ID and position. A later run reached the final empty page for two-entry public and private fixtures, with unique IDs in both. That run verified rank order for the private fixture. | Larger lists and lists owned by other readers remain outside the observed fixtures. [Issue #2](https://github.com/JValentine9/MyBookClub/issues/2) |
+| Private-list access boundary | A public-only grant could read a public fixture by ID and could not read a private fixture. In a later live run, a public target was initially readable, then became unavailable after the maintainer changed it to private. The separate public control remained readable throughout. | Source deletion and access loss for a different owner were not exercised. [Issue #2](https://github.com/JValentine9/MyBookClub/issues/2) |
+
+Adding `profile` produced `invalid_scope` before code exchange. The scope set used for the successful identity and list reads was `openid offline_access read:me:content read:lists:public read:lists:private`. The list probe prints counts and checks the first two entry pages of an owned public and private list when available, preferring ranked lists for the order test. It prints no list names or identifiers. [Hardcover server OAuth guide](https://github.com/hardcoverapp/hardcover-docs/blob/main/src/content/docs/api/OAuth/Getting-Started-Server.mdx)
+
+The sign-in candidate is Hardcover OIDC with a verified issuer and subject linked to an internal user ID. The observed UserInfo denial leaves profile enrichment optional and unresolved. If Hardcover sign-in is unavailable for the production registration, use an independent application sign-in and let members connect Hardcover separately.
+
+Use a dedicated test account and a confidential web application registered under Hardcover **Account → Developer apps**. The SDK specifies an exact registered callback URL and HTTPS except on loopback. A personal API token can exercise permitted API reads, while primary sign-in requires a successful OAuth/OIDC browser flow. [SDK authentication specification](https://github.com/hardcoverapp/hardcover-sdk/blob/main/spec/01-api-surface.md#oauth-flows)
+
+The development-only [OAuth spike](scripts/hardcover-oauth-spike.mjs) uses the registered callback `http://127.0.0.1:3000/oauth/hardcover/callback`. Run the script with Node.js on the same computer as the browser, then open `http://127.0.0.1:3000`. Set `HARDCOVER_CLIENT_ID` and `HARDCOVER_CLIENT_SECRET` in the terminal that launches the script. Use `HARDCOVER_OAUTH_SCOPES` to match the app's registered scopes if needed. The output reports whether identity validation passed and whether Hardcover issued a refresh token.
+
+To run the spike inside the development container instead, set `HARDCOVER_SPIKE_LISTEN_PORT=3100` and forward port 3000 on the browser machine to port 3100 on the container's loopback interface.
+
+To opt into the token lifecycle test with the dedicated account, set `HARDCOVER_SPIKE_TEST_TOKEN_LIFECYCLE=1` before launch. This refreshes the grant obtained in that run, checks the renewed access token against the same reader, revokes the rotated refresh token, and checks that it can no longer refresh.
+
+For the subject stability check, leave the spike running and open `http://127.0.0.1:3000/` twice in succession with the same Hardcover test account. The second successful callback compares the signed subject with the previous one in memory and prints only whether they match.
+
+To test list access with a narrower grant, complete the normal sign-in with public and private fixture lists. With the same process and test account, open `http://127.0.0.1:3000/public-only`. The spike requests only `openid read:me:content read:lists:public` and attempts to look up both fixtures. The public fixture is the positive control. The probe reports visibility without logging list IDs.
+
+For full-pagination evidence, use small ranked fixtures. The probe reads one entry per page, checks unique IDs and increasing positions, and looks for an empty final page. It counts up to 12 entries and reports whether the end was reached.
+
+To verify an actual source visibility change, set `HARDCOVER_SPIKE_SOURCE_LIST` to the exact name of a disposable public list before starting the spike. Use a test account with another public list and a private list. Sign in at `/` and perform a baseline lookup at `/public-only`. After it reports both the target and public control readable, make only the target private in Hardcover and repeat `/public-only` in the same process. The retained fixture IDs let the spike compare the same lists before and after the change. Restore the original visibility afterward if desired.
+
+### Catalogue and personal reading spike
+
+To run the read-only probe, allow `read:catalog:search` and `read:library` on the Hardcover test app. Set `HARDCOVER_SPIKE_BOOK_QUERY` to the title of a known catalogue book, ideally one the test account has marked read with a finish date. Open `http://127.0.0.1:3000/reading`. The probe requests a separate read-only grant and reports counts for catalogue matches, owned library entries with statuses, and finished reading records. It also looks up search-result IDs directly in the library, independent of the first library page. [Hardcover SDK GraphQL queries](https://github.com/hardcoverapp/hardcover-sdk/tree/main/shared/operations/queries)
+
+The first live `/reading` run verified the signed ID token, then the search request returned HTTP 403 `insufficient_scope`. The updated probe reports relevant grants when the token endpoint supplies them and continues to library reads after a search scope denial. If the app settings expose only the parent catalogue permission, set `HARDCOVER_SPIKE_CATALOGUE_SCOPE=read:catalog` to request that parent. [Live Hardcover capability map](https://api.hardcover.app/capabilities)
+
+A subsequent live run reported `openid read:me:content read:catalog:search read:library` as granted. Search returned three book IDs. The first library page returned 25 entries with statuses, and the first reading-history page returned 25 completed records with finish dates. None of the three search IDs appeared on the first library page. A targeted lookup across the test account's library confirmed that one of the three catalogue book IDs had a personal reading status.
+
+The maintainer authorized setting **The Quantum Thief** by Hannu Rajaniemi to **Want to Read** on the test account. The opt-in `/want-to-read` test resolved the exact title and author, received browser confirmation, and sent the status change for that book. The live read-back returned **Want to Read**, and the reading-event IDs and start and finish dates matched the pre-write snapshot. If the status is already Want to Read, the probe skips the mutation. This verified one status transition. Other status transitions and reread behavior remain open. [Hardcover SDK library mutations](https://github.com/hardcoverapp/hardcover-sdk/blob/main/shared/operations/mutations/library.graphql)
+
+### Incremental sync and provider limits
+
+With the same read-only scopes used by `/reading`, open `http://127.0.0.1:3000/sync`. The probe samples rate-limit headers, compares the provider's status table with the SDK enums, reads two incremental pages ordered by `(updated_at, id)`, compares canonical book and selected edition relationships, and looks for existing completed rereads. It uses the exact timestamp returned by the provider to resume paging. This probe makes no mutations and does not try to exhaust a limit. A sample with no timestamp tie, associated edition, or completed reread leaves that case unverified. [Hardcover API surface](https://github.com/hardcoverapp/hardcover-sdk/blob/main/spec/01-api-surface.md)
+
+| Capability | Live test result | Remaining verification |
+| --- | --- | --- |
+| Rate-limit headers | The tested grant reported a window quota of 60, a burst of 30, and a daily quota of 50,000. Both standard and legacy counters were present. | Treat these values as specific to the tested grant. No live throttling or retry behavior was exercised. |
+| Status mappings | All six SDK status IDs matched the live table. | The earlier authorized write verified Want to Read only. Other status transitions remain untested. |
+| Incremental cursor | Two pages of two rows each were ordered and had distinct IDs. The page boundary had different timestamps. | A simulated test passed with a tied timestamp. A live tie, updates during paging, and deletions remain unverified. |
+| Canonical book and edition IDs | Four of four canonical book relationships matched. Four of four selected editions matched their canonical book. | Edition changes and provider merges were outside the sample. |
+| Rereads | No library entry had multiple distinct finished events among the 25 sampled events. | Check a known reread fixture to verify that separate completion events are preserved. The sample cannot establish whether the account has older rereads. |
+
+The targeted read-only probe at `http://127.0.0.1:3000/reread` checks **The Quantum Thief** by Hannu Rajaniemi directly. It reports the count of visible events and distinct events with a finish date. It leaves the book's status and reading history untouched.
+
+A known reread fixture needs two distinct finished events for the same library entry. A result with fewer events leaves reread behavior unverified. The existing write route exercises Want to Read only. A Mark as Read test needs a dedicated fixture and separate authorization so it can verify the resulting status and reading history.
+
+Timestamp ties, changing or deleted rows during paging, and throttled responses can be exercised against synthetic data while live sign-in is unavailable. Keep those results distinct from live API observations. Before enabling linked-list refresh, verify how the provider represents a deleted source or lost access so a failed fetch cannot look like a successful empty list.

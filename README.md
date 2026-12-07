@@ -168,6 +168,25 @@ The maintainer confirmed the landing page loads in a signed-in code-server brows
 
 See [Milestone 0](ROADMAP.md) for the remaining development and integration work. The editor container and a future deployed application are separate environments.
 
+## Codebase guide
+
+| Start here | What it does today |
+| --- | --- |
+| [package.json](package.json) and [pnpm-workspace.yaml](pnpm-workspace.yaml) | Pin the package manager, declare workspace directories, and expose the dev, lint, type-check, and build commands. `apps/web` is the only workspace package today. |
+| [apps/web/app/page.tsx](apps/web/app/page.tsx), [layout.tsx](apps/web/app/layout.tsx), and [globals.css](apps/web/app/globals.css) | Render the static landing page at `/`. The layout provides the HTML shell and metadata. Global CSS provides the page styling. |
+| [apps/web/next.config.ts](apps/web/next.config.ts) and [.env.example](apps/web/.env.example) | Configure the optional code-server preview base path and allowed hostname during development. The web dev command binds to loopback. |
+| [scripts/hardcover-oauth-spike.mjs](scripts/hardcover-oauth-spike.mjs) | Runs a separate, loopback-only Node server for live Hardcover capability checks. It keeps the pending sign-in in memory and verifies the OAuth callback and signed ID token before making API requests. The Next.js app does not call it. |
+
+### Contributor example — Trace the read-only sync check
+
+1. Set `HARDCOVER_CLIENT_ID` and `HARDCOVER_CLIENT_SECRET` in the launching terminal for a dedicated test app with the scopes described in the [roadmap](ROADMAP.md#incremental-sync-and-provider-limits). Register `http://127.0.0.1:3000/oauth/hardcover/callback`, run `node scripts/hardcover-oauth-spike.mjs`, and open `http://127.0.0.1:3000/sync`. If the web preview already uses port 3000, stop it first.
+2. Follow the `/sync` route through the callback to `checkSyncCapabilities`. The check uses the signed-in reader's ID to fetch two small library pages. It passes the last row's original `updated_at` and `id` into the next query. A later timestamp advances the cursor, and a larger ID advances it when timestamps tie.
+3. Check the terminal for page counts, ordering, duplicate detection, and whether the page boundary exercised a timestamp tie. The same run samples rate-limit headers, compares status and edition mappings, and checks a recent sample for rereads. Record the sample and any unexercised cases in the roadmap.
+
+For another provider check, follow the same pattern: scope reads to the signed-in account, request only the fields needed, validate responses before using them, and report counts or outcomes without printing private records. The sync probe samples two pages. A production sync will also need durable checkpoints and handling for concurrent updates and deletions.
+
+Run `node --check scripts/hardcover-oauth-spike.mjs` for a credential-free syntax check. The workspace lint, type-check, and build commands cover the web package.
+
 ## Contributing and license
 
 Work in focused branches with reviewable changes and tests for important domain and security behavior. Do not commit credentials or real private reading data. Record integration decisions and limitations as they are verified.
